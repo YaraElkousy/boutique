@@ -1,5 +1,9 @@
 pipeline {
     agent any
+    
+    environment {
+        IMAGE = 'YaraElkousy/productcatalogservice'
+    }
 
     stages {
         stage('Test') {
@@ -16,6 +20,15 @@ pipeline {
                         go test ./...
                     '''
                 }
+            }
+        }
+
+        stage('Build image') {
+            steps {
+                script {
+                    env.IMAGE_TAG = env.GIT_COMMIT.take(7)
+                }
+                sh 'docker build -t $IMAGE:$IMAGE_TAG services/productcatalogservice'
             }
         }
     }
