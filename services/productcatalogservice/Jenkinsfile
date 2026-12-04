@@ -11,7 +11,10 @@ pipeline {
             }
             steps {
                 dir('services/productcatalogservice') {
-                    sh 'go test ./...'
+                    sh '''
+                        export GOCACHE=$WORKSPACE/.cache/go-build
+                        go test ./...
+                    '''
                 }
             }
         }
