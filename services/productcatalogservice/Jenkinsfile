@@ -4,6 +4,9 @@ pipeline {
     environment {
         IMAGE = 'yaraelkousy/productcatalogservice'
     }
+    triggers {
+        pollSCM('H/2 * * * *')
+    }
 
     stages {
         stage('Test') {
