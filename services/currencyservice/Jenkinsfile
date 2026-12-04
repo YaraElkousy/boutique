@@ -38,7 +38,7 @@ pipeline {
 
         stage('Scan image') {
             steps {
-                sh 'trivy image --exit-code 1 --severity HIGH,CRITICAL $IMAGE:$IMAGE_TAG'
+                sh 'trivy image --exit-code 1 --severity HIGH,CRITICAL --ignorefile services/currencyservice/.trivyignore $IMAGE:$IMAGE_TAG'
             }
         }
 

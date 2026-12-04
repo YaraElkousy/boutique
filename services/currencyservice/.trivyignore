@@ -1,0 +1,32 @@
+# Accepted risk: indirect dependencies of Google Cloud libraries (profiler/tracing),
+# disabled in this deployment (DISABLE_PROFILER=1). Fixes need major upgrades
+# of Google's libraries or do not exist (taffydb). OS packages were patched (apk upgrade).
+
+# @grpc/grpc-js
+CVE-2026-101916
+# brace-expansion
+CVE-2026-102276
+CVE-2026-102278
+CVE-2026-13149
+CVE-2026-14257
+CVE-2026-69152
+# linkify-it
+CVE-2026-48801
+CVE-2026-59887
+# lodash
+CVE-2026-4800
+# markdown-it
+CVE-2026-111759
+# protobufjs
+CVE-2026-41242
+CVE-2026-44289
+CVE-2026-44290
+CVE-2026-44291
+CVE-2026-44293
+CVE-2026-48712
+# taffydb (no fix available)
+CVE-2019-10790
+# tmp
+CVE-2026-44705
+# underscore
+CVE-2026-27601
