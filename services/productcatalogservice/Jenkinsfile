@@ -46,6 +46,22 @@ pipeline {
                 }
             }
         }
+
+        stage('Deploy') {
+            steps {
+                withKubeConfig([credentialsId: 'kubeconfig']) {
+                    sh 'kubectl -n boutique set image deployment/productcatalogservice server=$IMAGE:$IMAGE_TAG'
+                }
+            }
+        }
+
+        stage('Verify') {
+            steps {
+                withKubeConfig([credentialsId: 'kubeconfig']) {
+                    sh 'kubectl -n boutique rollout status deployment/productcatalogservice --timeout=120s'
+                }
+            }
+        }
     }
 
     post {
