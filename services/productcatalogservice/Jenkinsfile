@@ -2,9 +2,17 @@ pipeline {
     agent any
 
     stages {
-        stage('Hello') {
+        stage('Test') {
+            agent {
+                docker {
+                    image 'golang:1.25'
+                    reuseNode true
+                }
+            }
             steps {
-                echo 'Pipeline is running'
+                dir('services/productcatalogservice') {
+                    sh 'go test ./...'
+                }
             }
         }
     }
