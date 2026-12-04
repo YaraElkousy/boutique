@@ -1,0 +1,77 @@
+pipeline {
+    agent any
+
+    environment {
+        IMAGE = 'yaraelkousy/productcatalogservice'
+    }
+    triggers {
+        pollSCM('H/2 * * * *')
+    }
+
+    stages {
+        stage('Test') {
+            agent {
+                docker {
+                    image 'golang:1.27'
+                    reuseNode true
+                }
+            }
+            steps {
+                dir('services/productcatalogservice') {
+                    sh '''
+                        export GOCACHE=$WORKSPACE/.cache/go-build
+                        go test ./...
+                    '''
+                }
+            }
+        }
+
+        stage('Build image') {
+            steps {
+                script {
+                    env.IMAGE_TAG = env.GIT_COMMIT.take(7)
+                }
+                sh 'docker build -t $IMAGE:$IMAGE_TAG services/productcatalogservice'
+            }
+        }
+
+        stage('Scan image') {
+            steps {
+                sh 'trivy image --exit-code 1 --severity HIGH,CRITICAL $IMAGE:$IMAGE_TAG'
+            }
+        }
+
+        stage('Push image') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'dockerhub', usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASS')]) {
+                    sh 'echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin'
+                    sh 'docker push $IMAGE:$IMAGE_TAG'
+                }
+            }
+        }
+
+        stage('Deploy') {
+            steps {
+                withKubeConfig([credentialsId: 'kubeconfig']) {
+                    sh 'kubectl -n boutique set image deployment/productcatalogservice server=$IMAGE:$IMAGE_TAG'
+                }
+            }
+        }
+
+        stage('Verify') {
+            steps {
+                withKubeConfig([credentialsId: 'kubeconfig']) {
+                    sh 'kubectl -n boutique rollout status deployment/productcatalogservice --timeout=120s'
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            sh 'docker logout'
+        }
+    }
+}
+
+// trigger test
