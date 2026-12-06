@@ -54,7 +54,7 @@ pipeline {
         stage('Deploy') {
             steps {
                 withKubeConfig([credentialsId: 'kubeconfig']) {
-                    sh 'kubectl -n boutique set image deployment/frontend server=$IMAGE:$IMAGE_'
+                    sh 'kubectl -n boutique set image deployment/frontend server=$IMAGE:$IMAGE_TAG'
                 }
             }
         }
