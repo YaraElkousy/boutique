@@ -54,7 +54,7 @@ pipeline {
         stage('Deploy') {
             steps {
                 withKubeConfig([credentialsId: 'kubeconfig']) {
-                    sh 'kubectl -n boutique set image deployment/frontend server=$IMAGE:$IMAGE_TAG'
+                    sh 'kubectl -n boutique set image deployment/frontend server=$IMAGE:$IMAGE_'
                 }
             }
         }
@@ -63,6 +63,15 @@ pipeline {
             steps {
                 withKubeConfig([credentialsId: 'kubeconfig']) {
                     sh 'kubectl -n boutique rollout status deployment/frontend --timeout=120s'
+                }
+            }
+
+            post {
+                failure {
+                    withKubeConfig([credentialsId: 'kubeconfig']) {
+                        sh 'kubectl -n boutique rollout undo deployment/frontend'
+                        sh 'kubectl -n boutique rollout status deployment/frontend --timeout=120s'
+                    }
                 }
             }
         }
