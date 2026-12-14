@@ -20,7 +20,7 @@ spec:
         fsGroup: 1000
       containers:
         - name: server
-          image: yaraelkousy/productcatalogservice:initial
+          image: yaraelkousy/productcatalogservice:24b301a
           ports:
             - containerPort: 3550
           env:
