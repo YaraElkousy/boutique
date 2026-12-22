@@ -3,6 +3,8 @@ pipeline {
 
     environment {
         IMAGE = 'yaraelkousy/productcatalogservice'
+        GITOPS_REPO = 'github.com/YaraElkousy/boutique-gitops.git'
+        GITOPS_FILE = 'charts/boutique-day2/files/14-deployment-productcatalogservice.yaml'
     }
     triggers {
         pollSCM('H/2 * * * *')
@@ -50,18 +52,23 @@ pipeline {
             }
         }
 
-        stage('Deploy') {
+                stage('GitOps') {
             steps {
-                withKubeConfig([credentialsId: 'kubeconfig']) {
-                    sh 'kubectl -n boutique set image deployment/productcatalogservice server=$IMAGE:$IMAGE_TAG'
-                }
-            }
-        }
-
-        stage('Verify') {
-            steps {
-                withKubeConfig([credentialsId: 'kubeconfig']) {
-                    sh 'kubectl -n boutique rollout status deployment/productcatalogservice --timeout=120s'
+                withCredentials([usernamePassword(credentialsId: 'gitops-token', usernameVariable: 'GIT_USER', passwordVariable: 'GIT_TOKEN')]) {
+                    sh '''
+                        SERVICE=$(basename "$IMAGE")
+                        BRANCH="deploy/$SERVICE-$IMAGE_TAG"
+                        rm -rf gitops
+                        git clone "https://$GIT_USER:$GIT_TOKEN@$GITOPS_REPO" gitops
+                        cd gitops
+                        git checkout -b "$BRANCH"
+                        sed -i "s#image: $IMAGE:.*#image: $IMAGE:$IMAGE_TAG#" "$GITOPS_FILE"
+                        git config user.name "Jenkins"
+                        git config user.email "jenkins@local"
+                        git add "$GITOPS_FILE"
+                        git commit -m "$SERVICE: deploy $IMAGE:$IMAGE_TAG (source $GIT_COMMIT)"
+                        git push origin "$BRANCH"
+                    '''
                 }
             }
         }
