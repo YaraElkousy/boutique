@@ -1,8 +1,11 @@
+# Online Boutique: from CI/CD to GitOps
 
-# Online Boutique CI/CD
+A delivery pipeline for four services of Google's [Online Boutique](https://github.com/GoogleCloudPlatform/microservices-demo), running on minikube.
+Jenkins does **CI** (test, build, scan, push) and proposes each new image as a **GitOps change**. After the pull request is reviewed and merged, **Argo CD** deploys it. Jenkins never touches the cluster.
 
-A CI/CD pipeline for four services of Google's [Online Boutique](https://github.com/GoogleCloudPlatform/microservices-demo).
-A `git push` to GitHub is tested, built, scanned, pushed and deployed to a minikube cluster by Jenkins, with no manual steps.
+**Repositories**
+- App repo (this one): source code, Dockerfiles, Jenkinsfiles. `https://github.com/YaraElkousy/boutique`
+- GitOps repo: Helm chart, environment values, Argo CD Application. `https://github.com/YaraElkousy/boutique-gitops`
 
 ## Architecture
 
@@ -16,92 +19,88 @@ A `git push` to GitHub is tested, built, scanned, pushed and deployed to a minik
 | cartservice | C# (.NET 10) | 7070 | redis-cart |
 | redis-cart | Redis | 6379 | none |
 
-The browser reaches the frontend through an NGINX Ingress at `http://boutique.local`.
-The services talk to each other over gRPC using their Kubernetes Service names.
+The browser reaches the frontend through an NGINX Ingress at `http://boutique.local`. Services talk over gRPC using their Kubernetes Service names. NetworkPolicies deny all traffic and allow only DNS and the connections above (enforced by Calico).
 
-Other Online Boutique services (shipping, checkout, recommendation, ad) are not part of this project, so pages that need them (such as the cart page and checkout) show an error.
+Services not in this project (shipping, checkout, recommendation, ad) are not deployed, so pages that need them (cart page, checkout) show an error.
 
-## Repository structure
+## Release flow
 
-```
-boutique/
-├── services/
-│   ├── frontend/                 # source, Dockerfile, Jenkinsfile
-│   ├── productcatalogservice/
-│   ├── currencyservice/          # includes the unit test I added (test/)
-│   └── cartservice/              # Dockerfile is in src/, tests in tests/
-├── k8s/                          # my Kubernetes manifests
-└── README.md
-```
+![GitOps pipeline diagram](docs/gitops-pipeline.png)
 
-## Pipeline
+1. A push to `services/<svc>/` in the app repo triggers that service's Jenkins job (Poll SCM, every 2 minutes).
+2. Jenkins runs: **Test** → **Build image** (tag = short source commit SHA) → **Trivy scan** (fails on HIGH/CRITICAL) → **Push** to Docker Hub.
+3. **GitOps update:** Jenkins clones the GitOps repo, changes one image line on a new branch `deploy/<svc>-<sha>`, and pushes it. The commit message includes the full source commit ID.
+4. A person opens and reviews the pull request (one changed line) and merges it. **This is the approval.**
+5. Argo CD sees the new commit on `main`, renders the Helm chart and syncs automatically. Kubernetes performs a rolling update.
 
-![Pipeline diagram](docs/pipeline.png)
+**Jenkins-to-GitOps handoff:** Jenkins stops at proposing the change in Git. It has no deploy, verify or rollback stage and no cluster credentials. Argo CD is the only component that changes the cluster.
 
-Each service has its own Jenkinsfile and Jenkins job. Every pipeline runs these stages:
-
-| Stage | What it does |
+| Service | What Jenkins changes in the GitOps repo |
 |---|---|
-| Checkout | Jenkins pulls the code from GitHub |
-| Test | Runs the unit tests inside a temporary container (`golang`, `node` or `dotnet/sdk`). The build stops if a test fails. |
-| Build image | Builds the Docker image, tagged with the short commit SHA |
-| Scan image | Trivy scans the image and fails the build on HIGH or CRITICAL findings |
-| Push image | Pushes the image to Docker Hub using Jenkins credentials |
-| Deploy | `kubectl set image` rolls out the new tag to minikube |
-| Verify | `kubectl rollout status` waits for the rollout and fails if it doesn't finish |
+| frontend | `frontend.imageOverride` in `environments/dev/day2-values.yaml` |
+| productcatalogservice, currencyservice, cartservice | the `image:` line in their file under `charts/boutique-day2/files/` |
 
-**Trigger:** Poll SCM every 2 minutes. Each job only builds when files in its own service folder change.
+## Important files
 
-## Kubernetes
-
-All manifests are in `k8s/`:
-
-- `namespace.yaml`: the `boutique` namespace
-- One file per service (plus `redis-cart.yaml`) with a Deployment and a Service, readiness and liveness probes, resource requests and limits, non-root user and read-only root filesystem
-- `ingress.yaml`: exposes the frontend at `boutique.local`
-- `networkpolicy.yaml`: denies all traffic in the namespace, then allows only DNS and the needed connections
-
-## How to run
-
-### Requirements
-- A Linux VM with Docker (I used 4 CPUs and 10 GB RAM)
-- minikube and kubectl
-- Jenkins installed on the VM, with the plugins: Pipeline, Git, Docker Pipeline, Kubernetes CLI, Pipeline: Stage View
-- Trivy installed on the VM
-- A Docker Hub account and a GitHub account
-
-### 1. Start minikube
-```bash
-minikube start --driver=docker --cpus=4 --memory=6g --cni=calico
-minikube addons enable ingress
+**App repo**
 ```
-Calico is needed so the NetworkPolicy is actually enforced.
-
-### 2. Deploy the manifests
-```bash
-kubectl apply -f k8s/
-echo "$(minikube ip) boutique.local" | sudo tee -a /etc/hosts
+services/<svc>/Jenkinsfile       # CI pipeline + GitOps update stage
+services/<svc>/Dockerfile        # cartservice: services/cartservice/src/Dockerfile
+services/currencyservice/.trivyignore   # reviewed, documented exceptions
+services/frontend/templates/     # frontend HTML (used for the release demo)
+k8s/                             # original phase-1 manifests (kept for reference)
 ```
-The pods show `ImagePullBackOff` until each pipeline has pushed its first image.
 
-### 3. Set up Jenkins
-1. Add the `jenkins` user to the docker group: `sudo usermod -aG docker jenkins`
-2. Add these credentials (Manage Jenkins → Credentials):
+**GitOps repo**
+```
+charts/boutique-day2/files/          # the Kubernetes manifests (Deployments, Services, Ingress, NetworkPolicies)
+charts/boutique-day2/templates/      # renders the files, with the frontend overrides
+environments/dev/day2-values.yaml    # frontend replicas and image override
+argocd/applications/day2-helm.yaml   # the Argo CD Application (auto-sync, self-heal, prune off)
+```
 
-| ID | Kind | Value |
-|---|---|---|
-| `github` | Username with password | GitHub username + personal access token |
-| `dockerhub` | Username with password | Docker Hub username + access token |
-| `kubeconfig` | Secret file | output of `kubectl config view --flatten --minify` |
+## Setup
 
-3. Create one Pipeline job per service:
-   - Definition: Pipeline script from SCM, repo URL, credentials `github`, branch `*/main`
-   - Script Path: `services/<service>/Jenkinsfile`
-   - Additional Behaviours → Polling ignores commits in certain paths → Included Regions: `services/<service>/.*`
-4. Run each job once with **Build Now** so Jenkins registers the Poll SCM trigger.
+**Requirements:** Linux VM with Docker (4 CPUs, 10 GB RAM), minikube, kubectl, Helm, Argo CD CLI, Jenkins (Pipeline, Git, Docker Pipeline plugins), Trivy, Docker Hub and GitHub accounts.
 
-### 4. Open the shop
-Go to `http://boutique.local`.
+1. **Cluster:**
+   ```bash
+   minikube start --driver=docker --cpus=4 --memory=6g --cni=calico
+   minikube addons enable ingress
+   echo "$(minikube ip) boutique.local" | sudo tee -a /etc/hosts
+   ```
+2. **Argo CD:** install it in the `argocd` namespace, log in, then connect the repo and create the Application:
+   ```bash
+   argocd repo add https://github.com/YaraElkousy/boutique-gitops.git
+   kubectl apply -f argocd/applications/day2-helm.yaml
+   ```
+3. **Jenkins credentials** (Manage Jenkins → Credentials), never stored in Git:
 
-### 5. Deploy a change
-Edit a file in a service folder and push to `main`. Within about 2 minutes Jenkins starts the pipeline and the new version is deployed automatically.
+   | ID | Kind | Used for |
+   |---|---|---|
+   | `github` | Username + token | checkout of the app repo |
+   | `dockerhub` | Username + token | pushing images |
+   | `gitops-token` | Username + fine-grained token (Contents: read/write on boutique-gitops) | pushing the GitOps branch |
+
+4. **Jenkins jobs:** one Pipeline job per service, "Pipeline script from SCM", Script Path `services/<svc>/Jenkinsfile`, Included Regions `services/<svc>/.*`.
+
+## Verify a release
+
+1. Push a change under `services/frontend/`. Jenkins starts with "Started by an SCM change".
+2. Check the new tag on Docker Hub, then review and merge the `deploy/frontend-<sha>` pull request.
+3. In Argo CD: **Synced** to the merge commit and **Healthy**.
+4. Check the running image and rollout:
+   ```bash
+   kubectl -n boutique get deploy frontend -o wide
+   kubectl -n boutique rollout status deployment/frontend
+   ```
+5. Open `http://boutique.local` and check the change.
+
+## Recover from a failed release
+
+A bad image tag in Git is applied by Argo (Synced) but the new pod fails (ImagePullBackOff); the old pods keep serving.
+1. Inspect the failing pod's events in the Argo UI, or with `kubectl -n boutique describe pod <pod>`.
+2. Revert the faulty GitOps commit (Revert button on the PR, or `git revert <sha>` and push).
+3. Argo syncs the revert commit and restores the previous image. Check with the commands above.
+
+Self-heal only fixes live drift against Git. A mistake in Git is fixed by correcting Git.
