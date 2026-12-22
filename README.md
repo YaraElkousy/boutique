@@ -9,7 +9,7 @@ Jenkins does **CI** (test, build, scan, push) and proposes each new image as a *
 
 ## Architecture
 
-![Architecture diagram](docs/architecture.png)
+![Architecture diagram](docs/request-flow.png)
 
 | Service | Language | Port | Talks to |
 |---|---|---|---|
