@@ -3,6 +3,7 @@ pipeline {
 
     environment {
         IMAGE = 'yaraelkousy/frontend'
+        GITOPS_REPO = 'github.com/YaraElkousy/boutique-gitops.git'
     }
 
     triggers {
@@ -32,7 +33,7 @@ pipeline {
                 script {
                     env.IMAGE_TAG = env.GIT_COMMIT.take(7)
                 }
-                sh 'docker build -t $IMAGE:$IMAGE_TAG services/frontend'
+                sh 'docker build --pull -t $IMAGE:$IMAGE_TAG services/frontend'
             }
         }
 
@@ -51,27 +52,22 @@ pipeline {
             }
         }
 
-        stage('Deploy') {
+        stage('GitOps') {
             steps {
-                withKubeConfig([credentialsId: 'kubeconfig']) {
-                    sh 'kubectl -n boutique set image deployment/frontend server=$IMAGE:$IMAGE_TAG'
-                }
-            }
-        }
-
-        stage('Verify') {
-            steps {
-                withKubeConfig([credentialsId: 'kubeconfig']) {
-                    sh 'kubectl -n boutique rollout status deployment/frontend --timeout=120s'
-                }
-            }
-
-            post {
-                failure {
-                    withKubeConfig([credentialsId: 'kubeconfig']) {
-                        sh 'kubectl -n boutique rollout undo deployment/frontend'
-                        sh 'kubectl -n boutique rollout status deployment/frontend --timeout=120s'
-                    }
+                withCredentials([usernamePassword(credentialsId: 'gitops-token', usernameVariable: 'GIT_USER', passwordVariable: 'GIT_TOKEN')]) {
+                    sh '''
+                        BRANCH="deploy/frontend-$IMAGE_TAG"
+                        rm -rf gitops
+                        git clone "https://$GIT_USER:$GIT_TOKEN@$GITOPS_REPO" gitops
+                        cd gitops
+                        git checkout -b "$BRANCH"
+                        sed -i "s#^  imageOverride:.*#  imageOverride: \\"$IMAGE:$IMAGE_TAG\\"#" environments/dev/day2-values.yaml
+                        git config user.name "Jenkins"
+                        git config user.email "jenkins@local"
+                        git add environments/dev/day2-values.yaml
+                        git commit -m "frontend: deploy $IMAGE:$IMAGE_TAG (source $GIT_COMMIT)"
+                        git push origin "$BRANCH"
+                    '''
                 }
             }
         }
