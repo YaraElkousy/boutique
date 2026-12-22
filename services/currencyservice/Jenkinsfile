@@ -34,7 +34,7 @@ pipeline {
                 script {
                     env.IMAGE_TAG = env.GIT_COMMIT.take(7)
                 }
-                sh 'docker build --pull -t $IMAGE:$IMAGE_TAG services/currencyservice'
+                sh 'docker build --pull --build-arg CACHEBUST=$IMAGE_TAG -t $IMAGE:$IMAGE_TAG services/currencyservice'
             }
         }
 
